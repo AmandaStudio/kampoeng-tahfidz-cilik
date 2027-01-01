@@ -1,0 +1,9 @@
+{
+  "appId": "com.kampoengtahfidz.cilik",
+  "appName": "Kampoeng Tahfidz Cilik",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
