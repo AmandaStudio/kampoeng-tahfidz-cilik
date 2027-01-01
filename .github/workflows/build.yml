@@ -50,15 +50,96 @@ jobs:
           "
           fi
 
+      - name: Tambahkan Bridge Unduhan Rapor (PDF/PNG/Excel)
+        run: |
+          cat << 'EOF' > www/android-download-bridge.js
+          (function () {
+            function isCapacitor() {
+              return window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform();
+            }
+
+            async function saveBlobToAndroid(blob, filename) {
+              if (!isCapacitor() || !window.Capacitor.Plugins || !window.Capacitor.Plugins.Filesystem) {
+                return false;
+              }
+              const { Filesystem } = window.Capacitor.Plugins;
+              return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onloadend = async function () {
+                  try {
+                    const base64Data = reader.result.split(',')[1];
+                    await Filesystem.requestPermissions();
+                    const res = await Filesystem.writeFile({
+                      path: 'Download/' + filename,
+                      data: base64Data,
+                      directory: 'EXTERNAL_STORAGE',
+                      recursive: true
+                    });
+                    alert('Rapor berhasil disimpan ke folder Download:\n' + filename);
+                    resolve(true);
+                  } catch (err) {
+                    try {
+                      const base64Data = reader.result.split(',')[1];
+                      await Filesystem.writeFile({
+                        path: filename,
+                        data: base64Data,
+                        directory: 'DOCUMENTS',
+                        recursive: true
+                      });
+                      alert('Rapor berhasil disimpan ke folder Documents:\n' + filename);
+                      resolve(true);
+                    } catch (e2) {
+                      alert('Gagal menyimpan file: ' + e2.message);
+                      resolve(false);
+                    }
+                  }
+                };
+                reader.readAsDataURL(blob);
+              });
+            }
+
+            const origClick = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = async function () {
+              if (isCapacitor() && this.hasAttribute('download') && this.href) {
+                const filename = this.getAttribute('download') || ('Rapor-Tahfidz-' + Date.now() + '.pdf');
+                try {
+                  const response = await fetch(this.href);
+                  const blob = await response.blob();
+                  const saved = await saveBlobToAndroid(blob, filename);
+                  if (saved) return;
+                } catch (err) {
+                  console.error('Intercept download gagal:', err);
+                }
+              }
+              return origClick.apply(this, arguments);
+            };
+
+            const origPrint = window.print;
+            window.print = function () {
+              if (isCapacitor()) {
+                alert('Gunakan tombol Unduh PDF / PNG / Excel di halaman rapor untuk menyimpan langsung ke penyimpanan HP.');
+                return;
+              }
+              return origPrint.apply(window, arguments);
+            };
+          })();
+          EOF
+
+          if ! grep -q "android-download-bridge.js" www/index.html; then
+            sed -i 's|</body>|<script src="android-download-bridge.js"></script></body>|i' www/index.html
+          fi
+
       - name: Tambahkan Platform Android & Sinkronisasi
         run: |
           npx cap add android
           npx capacitor-assets generate --android
           npx cap sync android
 
-      - name: Izinkan Cleartext & Penyimpanan di AndroidManifest
+      - name: Tambahkan Izin Penyimpanan & Cleartext di AndroidManifest
         run: |
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />|g' "$MANIFEST"
+          sed -i 's|<application|<application android:usesCleartextTraffic="true" android:requestLegacyExternalStorage="true"|g' "$MANIFEST"
 
       - name: Build Unsigned Release APK
         run: |
